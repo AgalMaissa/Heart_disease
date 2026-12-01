@@ -1,0 +1,9 @@
+.ipynb_checkpoints/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+# Modèles générés par le notebook
+models/
+.DS_Store
+Thumbs.db
