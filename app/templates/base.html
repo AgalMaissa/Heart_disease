@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}CardioPredict{% endblock %} · XGBoost vs LSTM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>❤️</text></svg>">
+</head>
+<body>
+  <header class="topbar">
+    <div class="inner">
+      <a class="brand" href="{{ url_for('accueil') }}"><span class="logo">♥</span> CardioPredict</a>
+      <nav>
+        <a href="{{ url_for('accueil') }}" class="{{ 'active' if request.endpoint == 'accueil' }}">Accueil</a>
+        <a href="{{ url_for('prediction') }}" class="{{ 'active' if request.endpoint == 'prediction' }}">Prédiction</a>
+        <a href="{{ url_for('resultats') }}" class="{{ 'active' if request.endpoint == 'resultats' }}">Résultats des modèles</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    {% block content %}{% endblock %}
+    <p class="disclaimer">Projet pédagogique : cet outil n'est pas un dispositif médical et ne remplace pas l'avis d'un médecin.</p>
+  </main>
+  <footer>Mini-projet Machine Learning &amp; Deep Learning · Dataset Heart Disease UCI (920 patients)</footer>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,66 @@
+{% extends 'base.html' %}
+{% block title %}Accueil{% endblock %}
+{% block content %}
+{% set x = r.xgboost %}{% set l = r.lstm %}
+<section class="card hero">
+  <div>
+    <h1>Détection de maladies cardiaques</h1>
+    <p class="lead">À partir de 13 mesures cliniques courantes (âge, cholestérol, ECG, fréquence cardiaque…),
+      deux modèles estiment la probabilité qu'un patient soit atteint d'une maladie cardiaque :
+      <strong><span class="dot xgb"></span>XGBoost</strong> (Machine Learning) et
+      <strong><span class="dot lstm"></span>LSTM</strong> (Deep Learning).</p>
+    <div class="actions">
+      <a class="btn" href="{{ url_for('prediction') }}">Tester un patient →</a>
+      <a class="btn secondary" href="{{ url_for('resultats') }}">Voir les résultats</a>
+    </div>
+  </div>
+  <div class="grid grid-2">
+    <div class="card kpi"><div class="label">Patients</div><div class="value">{{ r.dataset.patients }}</div><div class="sub">4 centres hospitaliers</div></div>
+    <div class="card kpi"><div class="label">Malades</div><div class="value">{{ (r.dataset.malades / r.dataset.patients * 100) | round(1) }} %</div><div class="sub">{{ r.dataset.malades }} patients</div></div>
+    <div class="card kpi"><div class="label"><span class="dot xgb"></span>AUC XGBoost</div><div class="value">{{ '%.3f' % x.auc }}</div><div class="sub">jeu de test</div></div>
+    <div class="card kpi"><div class="label"><span class="dot lstm"></span>AUC LSTM</div><div class="value">{{ '%.3f' % l.auc }}</div><div class="sub">jeu de test</div></div>
+  </div>
+</section>
+
+<section class="grid grid-3 section">
+  <div class="card">
+    <h3>1 · Données</h3>
+    <p class="muted small">Heart Disease UCI : Cleveland, Hungary, VA Long Beach et Switzerland.
+      Valeurs manquantes importantes (<code>ca</code> {{ r.dataset.manquants.ca }} %, <code>thal</code> {{ r.dataset.manquants.thal }} %)
+      et valeurs impossibles (cholestérol = 0).</p>
+  </div>
+  <div class="card">
+    <h3>2 · Préparation</h3>
+    <p class="muted small">Encodage, valeurs impossibles → manquantes, winsorizing (IQR), imputation par la médiane et standardisation,
+      tous appris <strong>sur le train uniquement</strong> ({{ r.dataset.train }} / {{ r.dataset.val }} / {{ r.dataset.test }} patients).</p>
+  </div>
+  <div class="card">
+    <h3>3 · Modèles</h3>
+    <p class="muted small">XGBoost réglé par GridSearchCV (F1, 5 folds) et LSTM(64) avec Dropout, BatchNorm et EarlyStopping.
+      Évaluation sur {{ r.dataset.test }} patients jamais vus.</p>
+  </div>
+</section>
+
+<section class="card section">
+  <h2>Résumé des performances</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Modèle</th><th class="num">Accuracy</th><th class="num">Précision</th><th class="num">Rappel</th><th class="num">F1</th><th class="num">AUC</th></tr></thead>
+    <tbody>
+      {% for nom, m, cls in [('XGBoost', x, 'xgb'), ('LSTM', l, 'lstm')] %}
+      <tr>
+        <td><span class="dot {{ cls }}"></span>{{ nom }}</td>
+        <td class="num">{{ '%.1f' % (m.accuracy * 100) }} %</td>
+        <td class="num">{{ '%.3f' % m.precision }}</td>
+        <td class="num">{{ '%.3f' % m.recall }}</td>
+        <td class="num">{{ '%.3f' % m.f1 }}</td>
+        <td class="num">{{ '%.3f' % m.auc }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="muted small" style="margin-top:12px">Les deux modèles sont très proches. XGBoost est recommandé pour un usage clinique :
+    meilleure AUC et décisions explicables (contribution de chaque variable).</p>
+</section>
+{% endblock %}

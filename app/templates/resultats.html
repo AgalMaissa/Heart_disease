@@ -1,0 +1,138 @@
+{% extends 'base.html' %}
+{% block title %}Résultats des modèles{% endblock %}
+{% block content %}
+{% set x = r.xgboost %}{% set l = r.lstm %}
+<h1>Résultats des modèles</h1>
+<p class="lead">Évaluation sur le jeu de test ({{ r.dataset.test }} patients jamais vus pendant l'entraînement),
+  comparée aux critères de succès fixés en phase de Business Understanding.</p>
+
+<section class="card">
+  <h2>Critères de succès</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Métrique</th><th>Objectif</th><th class="num"><span class="dot xgb"></span>XGBoost</th><th class="num"><span class="dot lstm"></span>LSTM</th></tr></thead>
+    <tbody>
+    {% for nom, cle, obj in [('Accuracy','accuracy',0.80), ('F1-Score','f1',0.80), ('AUC-ROC','auc',0.85)] %}
+      <tr>
+        <td>{{ nom }}</td><td>&gt; {{ obj }}</td>
+        {% for m in [x, l] %}
+        <td class="num"><span class="{{ 'best' if m[cle] == [x[cle], l[cle]]|max }}">{{ '%.3f' % m[cle] }}</span>
+          <span class="badge {{ 'ok' if m[cle] > obj else ('warn' if m[cle] > obj - 0.03 else 'bad') }}">{{ 'atteint' if m[cle] > obj else ('proche' if m[cle] > obj - 0.03 else 'non atteint') }}</span></td>
+        {% endfor %}
+      </tr>
+    {% endfor %}
+      <tr><td>Précision</td><td>—</td><td class="num">{{ '%.3f' % x.precision }}</td><td class="num">{{ '%.3f' % l.precision }}</td></tr>
+      <tr><td>Rappel (malades détectés)</td><td>—</td><td class="num">{{ '%.3f' % x.recall }}</td><td class="num">{{ '%.3f' % l.recall }}</td></tr>
+      <tr><td>Temps d'entraînement</td><td>—</td><td class="num">{{ '%.2f' % x.temps }} s</td><td class="num">{{ '%.2f' % l.temps }} s ({{ l.epochs }} epochs)</td></tr>
+      <tr><td>Interprétabilité</td><td>—</td><td class="num">Haute (SHAP, importance)</td><td class="num">Faible (boîte noire)</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="muted small" style="margin-top:12px">Meilleurs hyperparamètres XGBoost (GridSearchCV) :
+    {% for k, v in x.params.items() %}<code>{{ k }}={{ v }}</code>{{ ', ' if not loop.last }}{% endfor %}
+    — F1 en validation croisée : {{ '%.3f' % x.f1_cv }}.</p>
+</section>
+
+<section class="grid grid-2 section">
+  <div class="card">
+    <h2>Courbes ROC</h2>
+    <div class="chart-box"><canvas id="roc"></canvas></div>
+  </div>
+  <div class="card">
+    <h2>Importance des variables (XGBoost)</h2>
+    <div class="chart-box"><canvas id="importance"></canvas></div>
+  </div>
+</section>
+
+<section class="grid grid-2 section">
+  {% for nom, m, cls in [('XGBoost', x, 'xgb'), ('LSTM', l, 'lstm')] %}
+  {% set cm = m.confusion %}
+  <div class="card">
+    <h2><span class="dot {{ cls }}"></span>Matrice de confusion — {{ nom }}</h2>
+    <div class="cm">
+      <div></div><div class="h">Prédit sain</div><div class="h">Prédit malade</div>
+      <div class="h">Réel sain</div>
+      <div class="cell good">{{ cm[0][0] }}<span>vrais négatifs</span></div>
+      <div class="cell wrong">{{ cm[0][1] }}<span>fausses alarmes</span></div>
+      <div class="h">Réel malade</div>
+      <div class="cell wrong">{{ cm[1][0] }}<span>malades non détectés</span></div>
+      <div class="cell good">{{ cm[1][1] }}<span>vrais positifs</span></div>
+    </div>
+  </div>
+  {% endfor %}
+</section>
+
+<section class="grid grid-2 section">
+  <div class="card">
+    <h2>LSTM — perte au fil des epochs</h2>
+    <div class="chart-box"><canvas id="loss"></canvas></div>
+  </div>
+  <div class="card">
+    <h2>Valeurs manquantes du dataset</h2>
+    <div class="chart-box"><canvas id="manquants"></canvas></div>
+  </div>
+</section>
+
+<section class="card section">
+  <h2>Conclusion</h2>
+  <p>Les deux modèles ont des performances très proches : sur {{ r.dataset.test }} patients, un écart de 2 points
+    correspond à environ 3 patients et n'est pas significatif. XGBoost obtient la meilleure AUC et ses décisions
+    s'expliquent variable par variable (douleur thoracique, angine à l'effort, âge…), ce qui en fait le meilleur
+    candidat pour un usage clinique. Le seuil de décision peut être abaissé pour réduire les malades non détectés.</p>
+  <p class="muted small">Limites : beaucoup de valeurs manquantes (<code>ca</code>, <code>thal</code>, <code>slope</code>),
+    172 cholestérols à 0, échantillon réduit et biais possible entre les 4 centres.</p>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/chart.umd.js') }}"></script>
+<script>
+const R = {{ r | tojson }};
+const LIB = {{ libelles | tojson }};
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const XGB = css('--xgb'), LSTM = css('--lstm');
+Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
+Chart.defaults.color = css('--muted');
+
+const pts = roc => roc.fpr.map((f, i) => ({x: f, y: roc.tpr[i]}));
+new Chart(document.getElementById('roc'), {
+  type: 'line',
+  data: {datasets: [
+    {label: `XGBoost (AUC ${R.xgboost.auc.toFixed(3)})`, data: pts(R.xgboost.roc), borderColor: XGB, backgroundColor: XGB, borderWidth: 2.5, pointRadius: 0, stepped: true},
+    {label: `LSTM (AUC ${R.lstm.auc.toFixed(3)})`, data: pts(R.lstm.roc), borderColor: LSTM, backgroundColor: LSTM, borderWidth: 2.5, pointRadius: 0, stepped: true},
+    {label: 'Aléatoire', data: [{x: 0, y: 0}, {x: 1, y: 1}], borderColor: '#9aa3b2', borderDash: [6, 6], borderWidth: 1, pointRadius: 0},
+  ]},
+  options: {maintainAspectRatio: false, parsing: false,
+    scales: {x: {type: 'linear', min: 0, max: 1, title: {display: true, text: 'Taux de faux positifs'}},
+             y: {min: 0, max: 1, title: {display: true, text: 'Taux de vrais positifs'}}},
+    plugins: {legend: {position: 'bottom'}}}
+});
+
+new Chart(document.getElementById('importance'), {
+  type: 'bar',
+  data: {labels: R.importance.map(d => LIB[d[0]]),
+         datasets: [{data: R.importance.map(d => d[1]), backgroundColor: XGB, borderRadius: 4}]},
+  options: {indexAxis: 'y', maintainAspectRatio: false, plugins: {legend: {display: false}},
+            scales: {x: {title: {display: true, text: "Score d'importance"}}}}
+});
+
+const H = R.historique;
+new Chart(document.getElementById('loss'), {
+  type: 'line',
+  data: {labels: H.loss.map((_, i) => i + 1), datasets: [
+    {label: 'Entraînement', data: H.loss, borderColor: LSTM, backgroundColor: LSTM, pointRadius: 0, borderWidth: 2},
+    {label: 'Validation', data: H.val_loss, borderColor: '#7a5af5', backgroundColor: '#7a5af5', pointRadius: 0, borderWidth: 2},
+  ]},
+  options: {maintainAspectRatio: false, plugins: {legend: {position: 'bottom'}},
+            scales: {x: {title: {display: true, text: 'Epoch'}}, y: {title: {display: true, text: 'Binary cross-entropy'}}}}
+});
+
+const M = Object.entries(R.dataset.manquants).filter(d => d[1] > 0).sort((a, b) => b[1] - a[1]);
+new Chart(document.getElementById('manquants'), {
+  type: 'bar',
+  data: {labels: M.map(d => d[0]), datasets: [{data: M.map(d => d[1]), backgroundColor: css('--primary'), borderRadius: 4}]},
+  options: {maintainAspectRatio: false, plugins: {legend: {display: false}},
+            scales: {y: {max: 100, title: {display: true, text: '% manquant'}}}}
+});
+</script>
+{% endblock %}

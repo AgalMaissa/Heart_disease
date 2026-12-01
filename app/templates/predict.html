@@ -1,0 +1,228 @@
+{% extends 'base.html' %}
+{% block title %}Prédiction{% endblock %}
+{% block content %}
+<h1>Prédiction pour un patient</h1>
+<p class="lead">Saisissez les mesures cliniques ou chargez un patient du jeu de test (jamais vu pendant l'entraînement).
+  Les champs facultatifs laissés vides sont remplacés par la médiane apprise sur le train, comme dans le notebook.</p>
+
+<div class="predict-layout">
+  <form id="form" class="card" novalidate>
+    <h3>Patients d'exemple (jeu de test)</h3>
+    <div class="exemples">
+      {% for e in exemples %}
+      <button type="button" class="btn secondary small" data-index="{{ loop.index0 }}">
+        {{ e.nom }} <span class="badge {{ 'bad' if e.reel else 'ok' }}">réel : {{ 'malade' if e.reel else 'sain' }}</span>
+      </button>
+      {% endfor %}
+      <button type="button" class="btn secondary small" id="vider">Vider</button>
+    </div>
+
+    <div class="form-grid">
+      <div>
+        <label for="age">{{ libelles.age }}</label>
+        <input type="number" id="age" name="age" min="1" max="120" required placeholder="ex. 54">
+      </div>
+      <div>
+        <label for="sex">{{ libelles.sex }}</label>
+        <select id="sex" name="sex" required>
+          <option value="">Choisir…</option>
+          {% for v, t in choix.sex.items() %}<option value="{{ v }}">{{ t }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="cp">{{ libelles.cp }}</label>
+        <select id="cp" name="cp" required>
+          <option value="">Choisir…</option>
+          {% for v, t in choix.cp.items() %}<option value="{{ v }}">{{ t }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="trestbps">{{ libelles.trestbps }} <span class="opt">(mm Hg)</span></label>
+        <input type="number" id="trestbps" name="trestbps" min="0" max="300" placeholder="ex. 130">
+      </div>
+      <div>
+        <label for="chol">{{ libelles.chol }} <span class="opt">(mg/dl)</span></label>
+        <input type="number" id="chol" name="chol" min="0" max="700" placeholder="ex. 240">
+        <div class="hint">0 est traité comme une valeur manquante.</div>
+      </div>
+      <div>
+        <label for="fbs">{{ libelles.fbs }}</label>
+        <select id="fbs" name="fbs">
+          <option value="">Inconnu</option><option value="false">Non</option><option value="true">Oui</option>
+        </select>
+      </div>
+      <div>
+        <label for="restecg">{{ libelles.restecg }}</label>
+        <select id="restecg" name="restecg">
+          <option value="">Inconnu</option>
+          {% for v, t in choix.restecg.items() %}<option value="{{ v }}">{{ t }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="thalch">{{ libelles.thalch }} <span class="opt">(bpm)</span></label>
+        <input type="number" id="thalch" name="thalch" min="40" max="250" placeholder="ex. 150">
+      </div>
+      <div>
+        <label for="exang">{{ libelles.exang }}</label>
+        <select id="exang" name="exang">
+          <option value="">Inconnu</option><option value="false">Non</option><option value="true">Oui</option>
+        </select>
+      </div>
+      <div>
+        <label for="oldpeak">{{ libelles.oldpeak }}</label>
+        <input type="number" id="oldpeak" name="oldpeak" step="0.1" min="-5" max="10" placeholder="ex. 1.0">
+      </div>
+      <div>
+        <label for="slope">{{ libelles.slope }}</label>
+        <select id="slope" name="slope">
+          <option value="">Inconnu</option>
+          {% for v, t in choix.slope.items() %}<option value="{{ v }}">{{ t }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="ca">{{ libelles.ca }}</label>
+        <select id="ca" name="ca">
+          <option value="">Inconnu</option>
+          {% for v in range(4) %}<option value="{{ v }}">{{ v }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="thal">{{ libelles.thal }}</label>
+        <select id="thal" name="thal">
+          <option value="">Inconnu</option>
+          {% for v, t in choix.thal.items() %}<option value="{{ v }}">{{ t }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="errors" id="errors"></div>
+    <div class="actions"><button class="btn" type="submit" id="submit">Analyser le patient</button></div>
+  </form>
+
+  <div class="card sticky" id="resultat">
+    <div class="placeholder" id="placeholder">
+      <div class="icon">🩺</div>
+      <p>Choisissez un patient d'exemple ou remplissez le formulaire,<br>puis cliquez sur <strong>Analyser le patient</strong>.</p>
+    </div>
+    <div id="contenu" hidden>
+      <div class="verdict" id="verdict"><div class="title" id="verdict-titre"></div><div class="small" id="verdict-texte"></div></div>
+
+      <div class="proba">
+        <div class="row"><span><span class="dot xgb"></span>XGBoost</span><strong id="p-xgb"></strong></div>
+        <div class="bar"><div class="fill" id="b-xgb" style="background:var(--xgb)"></div><div class="seuil"></div></div>
+      </div>
+      <div class="proba">
+        <div class="row"><span><span class="dot lstm"></span>LSTM</span><strong id="p-lstm"></strong></div>
+        <div class="bar"><div class="fill" id="b-lstm" style="background:var(--lstm)"></div><div class="seuil"></div></div>
+      </div>
+
+      <label for="seuil">Seuil de décision : <span id="seuil-val">0.50</span></label>
+      <input type="range" id="seuil" min="0.2" max="0.8" step="0.05" value="0.5">
+      <div class="hint">En médecine, baisser le seuil (ex. 0.40) détecte plus de malades, au prix de plus de fausses alarmes.</div>
+
+      <h3 style="margin-top:20px">Ce qui influence la décision de XGBoost</h3>
+      <div id="facteurs"></div>
+      <div class="hint">Contributions SHAP : <span style="color:var(--bad)">rouge</span> = augmente le risque,
+        <span style="color:var(--ok)">vert</span> = le diminue.</div>
+      <p class="hint" id="manquants"></p>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const EXEMPLES = {{ exemples | tojson }};
+const CHAMPS = ['age','sex','cp','trestbps','chol','fbs','restecg','thalch','exang','oldpeak','slope','ca','thal'];
+const form = document.getElementById('form');
+let dernier = null;
+
+function remplir(p) {
+  CHAMPS.forEach(f => {
+    const el = form.elements[f];
+    let v = p[f];
+    if (v === null || v === undefined) { el.value = ''; return; }
+    if (typeof v === 'boolean') v = v ? 'true' : 'false';
+    if (f === 'ca') v = String(Math.round(v));
+    el.value = String(v);
+  });
+}
+
+document.querySelectorAll('[data-index]').forEach(b => b.addEventListener('click', () => {
+  remplir(EXEMPLES[+b.dataset.index].patient);
+  analyser();
+}));
+document.getElementById('vider').addEventListener('click', () => {
+  form.reset();
+  document.getElementById('contenu').hidden = true;
+  document.getElementById('placeholder').hidden = false;
+});
+
+form.addEventListener('submit', e => { e.preventDefault(); analyser(); });
+
+async function analyser() {
+  const data = {};
+  CHAMPS.forEach(f => data[f] = form.elements[f].value);
+  const errBox = document.getElementById('errors');
+  const btn = document.getElementById('submit');
+  btn.disabled = true; btn.textContent = 'Analyse…';
+  try {
+    const rep = await fetch('{{ url_for("api_predict") }}', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)
+    });
+    const json = await rep.json();
+    if (!rep.ok) {
+      errBox.innerHTML = json.erreurs.join('<br>'); errBox.style.display = 'block';
+      return;
+    }
+    errBox.style.display = 'none';
+    dernier = json;
+    afficher();
+  } catch (err) {
+    errBox.textContent = 'Erreur de connexion au serveur.'; errBox.style.display = 'block';
+  } finally {
+    btn.disabled = false; btn.textContent = 'Analyser le patient';
+  }
+}
+
+function afficher() {
+  if (!dernier) return;
+  const s = parseFloat(document.getElementById('seuil').value);
+  document.getElementById('seuil-val').textContent = s.toFixed(2);
+  const r = dernier;
+  document.getElementById('placeholder').hidden = true;
+  document.getElementById('contenu').hidden = false;
+
+  [['xgb', r.xgboost], ['lstm', r.lstm]].forEach(([k, p]) => {
+    document.getElementById('p-' + k).textContent = (p * 100).toFixed(1) + ' %';
+    document.getElementById('b-' + k).style.width = (p * 100) + '%';
+  });
+  document.querySelectorAll('.seuil').forEach(el => el.style.left = (s * 100) + '%');
+
+  const mx = r.xgboost >= s, ml = r.lstm >= s;
+  const v = document.getElementById('verdict');
+  const titre = document.getElementById('verdict-titre');
+  const texte = document.getElementById('verdict-texte');
+  if (mx && ml) {
+    v.className = 'verdict malade'; titre.textContent = '⚠ Risque élevé de maladie cardiaque';
+    texte.textContent = 'Les deux modèles détectent une maladie cardiaque.';
+  } else if (!mx && !ml) {
+    v.className = 'verdict sain'; titre.textContent = '✓ Risque faible';
+    texte.textContent = 'Les deux modèles considèrent ce patient comme sain.';
+  } else {
+    v.className = 'verdict incertain'; titre.textContent = '? Résultat incertain';
+    texte.textContent = 'Les modèles ne sont pas d\'accord (' + (mx ? 'XGBoost' : 'LSTM') + ' détecte une maladie) : un examen complémentaire est conseillé.';
+  }
+
+  const maxAbs = Math.max(...r.facteurs.map(f => Math.abs(f.contribution)), 0.01);
+  document.getElementById('facteurs').innerHTML = r.facteurs.map(f => {
+    const w = Math.abs(f.contribution) / maxAbs * 50;
+    const pos = f.contribution > 0;
+    const style = pos ? `left:50%;width:${w}%;background:var(--bad)` : `left:${50 - w}%;width:${w}%;background:var(--ok)`;
+    return `<div class="facteur"><span>${f.libelle}</span><div class="mini"><div class="f" style="${style}"></div></div></div>`;
+  }).join('');
+  document.getElementById('manquants').textContent = r.manquants.length
+    ? 'Champs non renseignés (remplacés par la médiane) : ' + r.manquants.join(', ') : '';
+}
+document.getElementById('seuil').addEventListener('input', afficher);
+</script>
+{% endblock %}

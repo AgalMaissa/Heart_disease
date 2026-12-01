@@ -4,6 +4,7 @@ __pycache__/
 .venv/
 venv/
 # Modèles générés par le notebook
-models/
+/models/
 .DS_Store
 Thumbs.db
+.pytest_cache/

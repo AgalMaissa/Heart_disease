@@ -25,11 +25,63 @@ Méthodologie **CRISP-DM** : Business Understanding → Data Understanding → D
 
 Points d'attention : beaucoup de valeurs manquantes (`ca` 66 %, `thal` 53 %, `slope` 34 %) et des valeurs impossibles (172 patients avec `chol = 0`).
 
+## 🩺 Application web de démonstration (Flask)
+
+Une application **Flask** permet d'utiliser les deux modèles et de présenter les résultats :
+
+- **Accueil** : présentation du projet et indicateurs clés.
+- **Prédiction** : formulaire clinique (13 mesures) → probabilité de maladie selon **XGBoost** et **LSTM**, verdict, **seuil de décision réglable** (ex. 0,40 pour détecter plus de malades) et **explication de la décision** (contributions SHAP des variables). Des patients du jeu de test (jamais vus à l'entraînement) se chargent en un clic.
+- **Résultats des modèles** : critères de succès, courbes ROC, matrices de confusion, importance des variables, courbes d'apprentissage du LSTM et valeurs manquantes.
+- **API JSON** : `POST /api/predict`.
+
+| Prédiction | Résultats |
+|---|---|
+| ![Prédiction](docs/screenshots/2_prediction_malade.png) | ![Résultats](docs/screenshots/5_resultats.png) |
+
+Autres captures : [accueil](docs/screenshots/1_accueil.png), [patient sain](docs/screenshots/3_prediction_sain.png), [cas difficile](docs/screenshots/4_cas_difficile.png).
+
+### Lancer l'application
+
+```bash
+pip install -r requirements.txt
+cd app
+python app.py
+```
+
+Puis ouvrir http://127.0.0.1:5000. Les modèles entraînés sont fournis dans `app/models/` ; pour les ré-entraîner :
+
+```bash
+cd app
+python train.py
+```
+
+### Exemple d'appel à l'API
+
+```bash
+curl -X POST http://127.0.0.1:5000/api/predict -H "Content-Type: application/json" -d '{"age": 63, "sex": "Male", "cp": "asymptomatic", "trestbps": 145, "chol": 233, "thalch": 110, "exang": "true", "oldpeak": 2.3}'
+```
+
+Réponse : probabilités `xgboost` et `lstm` (entre 0 et 1), principaux `facteurs` de la décision et champs `manquants` remplacés par la médiane. Seuls `age`, `sex` et `cp` sont obligatoires.
+
+### Tests
+
+```bash
+python -m pytest tests/
+```
+
 ## Structure
 
 ```
 .
+├── app/                      # application Flask
+│   ├── app.py                # serveur web + API
+│   ├── pipeline.py           # prétraitement (identique au notebook)
+│   ├── train.py              # entraînement et sauvegarde des modèles
+│   ├── models/               # modèles entraînés + résultats
+│   ├── templates/, static/   # pages HTML, CSS, Chart.js
 ├── data/heart_disease_uci.csv
+├── docs/screenshots/         # captures de la démo
+├── tests/                    # tests de l'application
 ├── notebooks/
 │   ├── heart_disease_xgboost_vs_lstm.ipynb   # version finale
 │   └── brouillons/version_corrigee_v1.ipynb  # version précédente
